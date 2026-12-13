@@ -205,15 +205,22 @@ function drawWater(ctx, world, pal) {
   const dayT = clamp((world.hour - 6) / 16, 0, 1);
   const sunX = lerp(150, 830, dayT);
   ctx.save();
-  ctx.globalAlpha = 0.05 + pal.glow * 0.04;
-  ctx.fillStyle = pal.sun;
+  // Wide, feathered god-rays: each band fades in from both edges (horizontal
+  // gradient) at roughly half the old alpha, so they read as light in water
+  // rather than hard-edged stripes painted over the swimmers.
+  ctx.globalAlpha = 0.028 + pal.glow * 0.02;
   for (let i = 0; i < 4; i += 1) {
+    const x = sunX - 150 + i * 82;
+    const band = ctx.createLinearGradient(x - 70, 0, x + 90, 0);
+    band.addColorStop(0, 'rgba(255,200,120,0)');
+    band.addColorStop(0.5, pal.sun);
+    band.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = band;
     ctx.beginPath();
-    const x = sunX - 90 + i * 55;
     ctx.moveTo(x, SCENE.surfaceY);
-    ctx.lineTo(x + 34, SCENE.surfaceY);
-    ctx.lineTo(x - 60, 800);
-    ctx.lineTo(x - 130, 800);
+    ctx.lineTo(x + 72, SCENE.surfaceY);
+    ctx.lineTo(x - 34, 800);
+    ctx.lineTo(x - 150, 800);
     ctx.closePath();
     ctx.fill();
   }
@@ -405,7 +412,10 @@ function drawLineAndBobber(ctx, world, tip) {
   if (world.phase === PHASE.REEL && world.hooked) {
     const fish = world.hooked;
     const mouthX = fish.x - fish.species.size * 0.60;
-    const mouthY = fish.y - 4;
+    // Match the jump-arc lift in drawHookedFish so the taut line stays
+    // pinned to the mouth while the fish breaches.
+    const jump = Math.max(0, Math.sin(world.time * 9 + fish.fightPhase));
+    const mouthY = fish.y - 4 - jump * jump * 26;
     ctx.beginPath();
     ctx.moveTo(tip.x, tip.y);
     const sag = (100 - world.tension) * 0.35;
@@ -481,16 +491,32 @@ function drawHookedFish(ctx, world) {
   if (world.phase !== PHASE.REEL || !world.hooked) return;
   const fish = world.hooked;
   const thrash = Math.sin(world.time * 9 + fish.fightPhase);
-  drawFish(ctx, fish.species, fish.x, fish.y, fish.species.size * 1.9, -1,
-    world.time * 11, { tilt: thrash * 0.38 });
-  // Spray crown where it breaks the surface.
-  ctx.fillStyle = 'rgba(240,250,255,0.9)';
-  for (let i = 0; i < 12; i += 1) {
-    const a = (i / 12) * Math.PI;
-    const r = 26 + Math.sin(world.time * 13 + i * 2.1) * 9;
+  // Jump arc: on the rising half of each thrash the fish leaves the water
+  // along a shallow parabola (lift peaks mid-thrash, nose tipping over as it
+  // falls), so a heavy fish visibly breaches instead of sliding at surface.
+  const jump = Math.max(0, thrash);
+  const lift = jump * jump * 26;
+  const jumpTilt = thrash * 0.38 - jump * 0.18;
+  // Faint droplet trail tracing the arc it just travelled.
+  ctx.fillStyle = 'rgba(220,242,255,0.55)';
+  for (let i = 1; i <= 5; i += 1) {
+    const back = i / 5;
     ctx.beginPath();
-    ctx.arc(fish.x + Math.cos(a) * r * 1.5, SCENE.surfaceY - Math.sin(a) * r * 0.55,
-      2.0, 0, Math.PI * 2);
+    ctx.arc(fish.x + back * 46, fish.y - lift * (1 - back * back) + back * 14,
+      2.6 - back * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  drawFish(ctx, fish.species, fish.x, fish.y - lift, fish.species.size * 1.9, -1,
+    world.time * 11, { tilt: jumpTilt });
+  // Spray crown where it breaks the surface: bigger, varied droplets that
+  // swell with the jump so the breach reads at cover-thumbnail size.
+  ctx.fillStyle = 'rgba(240,250,255,0.92)';
+  for (let i = 0; i < 18; i += 1) {
+    const a = (i / 18) * Math.PI;
+    const r = 30 + jump * 16 + Math.sin(world.time * 13 + i * 2.1) * 10;
+    ctx.beginPath();
+    ctx.arc(fish.x + Math.cos(a) * r * 1.55, SCENE.surfaceY - Math.sin(a) * r * 0.62,
+      2.4 + (i % 4) * 0.7 + jump * 1.1, 0, Math.PI * 2);
     ctx.fill();
   }
 }

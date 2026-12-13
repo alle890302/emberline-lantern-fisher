@@ -56,6 +56,7 @@ export function strike(world) {
       fightPhase: world.rng() * Math.PI * 2,
       runTimer: 1.2 + world.rng() * 1.6,
       running: 0,
+      stamina: 100,
     };
     world.phase = PHASE.REEL;
     world.tension = 52;
@@ -147,19 +148,33 @@ export function advanceFishing(world, dt, holding) {
   const band = tensionBand(world);
   const weightFactor = clamp(fish.weightKg / 3, 0.35, 2.2);
 
+  // Stamina: heavy fish burn it fast — hauling that mass through every run
+  // costs in proportion to weight — so a big fish visibly tires inside ~10s
+  // instead of dragging the fight out, while a light fish barely notices.
+  // (Staged/legacy hooked fish may lack the field; treat them as fresh.)
+  if (fish.stamina === undefined) fish.stamina = 100;
+  const drain = (fish.running > 0 ? 6.5 : 2.4) * weightFactor
+    * (holding && world.tension > band.low ? 1.35 : 1);
+  fish.stamina = clamp(fish.stamina - drain * dt, 0, 100);
+  const fatigue = 1 - fish.stamina / 100;
+
   // The fish runs in bursts; a run is readable (it surges away, line sings).
+  // A tired fish runs shorter and pulls weaker, so easing correctly is
+  // rewarded with a fight that visibly winds down.
   fish.runTimer -= dt;
   if (fish.runTimer <= 0) {
-    fish.running = fish.running > 0 ? 0 : 0.7 + world.rng() * 0.9;
+    fish.running = fish.running > 0 ? 0 : (0.7 + world.rng() * 0.9) * (1 - fatigue * 0.45);
     fish.runTimer = fish.running > 0 ? fish.running : 1.0 + world.rng() * 1.8;
     if (fish.running > 0) splashAt(world, fish.x, SCENE.surfaceY, 12, 130);
   }
-  const runPull = fish.running > 0 ? 34 * weightFactor : 8 * weightFactor;
+  const runPull = (fish.running > 0 ? 34 * weightFactor : 8 * weightFactor)
+    * (1 - fatigue * 0.55);
 
   if (holding) {
     world.tension += (34 + runPull) * dt;
     const inGreen = world.tension >= band.low && world.tension <= band.high;
-    world.reelProgress += (inGreen ? 10.5 : 5) * dt / Math.sqrt(weightFactor);
+    world.reelProgress += (inGreen ? 10.5 : 5) * (1 + fatigue * 0.65)
+      * dt / Math.sqrt(weightFactor);
     if (Math.floor(world.time * 9) !== Math.floor((world.time - dt) * 9)) playSound('reel');
   } else {
     world.tension -= 34 * dt;
@@ -184,8 +199,8 @@ export function advanceFishing(world, dt, holding) {
   const startX = bobber ? bobber.targetX : 720;
   fish.x = startX + (388 - startX) * (world.reelProgress / 100);
   fish.y = SCENE.surfaceY + 30 - (world.reelProgress / 100) * 22
-    + Math.sin(world.time * 7 + fish.fightPhase) * 7;
-  if (world.rng() < dt * 2.2) splashAt(world, fish.x, SCENE.surfaceY, 6, 110);
+    + Math.sin(world.time * 7 + fish.fightPhase) * 7 * (1 - fatigue * 0.55);
+  if (world.rng() < dt * 2.2 * (1 - fatigue * 0.5)) splashAt(world, fish.x, SCENE.surfaceY, 6, 110);
 
   if (world.reelProgress >= 100) landFish(world);
 }
